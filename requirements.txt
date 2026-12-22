@@ -3,6 +3,7 @@ numpy==2.5.5
 opencv-python-headless==5.1.0.95
 pillow==13.0.0
 pytesseract==0.3.13
+tesserocr==2.13.0; sys_platform != "linux"
 rapidocr==3.10.1
 onnxruntime==1.32.0
 rapidfuzz==4.0.1
