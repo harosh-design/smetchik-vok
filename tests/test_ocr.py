@@ -1,4 +1,7 @@
 """Запасное чтение чисел Tesseract'ом: системная программа и пакет tesserocr."""
+import subprocess
+import sys
+
 import cv2
 import numpy as np
 import pytest
@@ -14,3 +17,11 @@ def test_digits_without_tesseract_program(monkeypatch, text):
     img = np.full((70, 260), 255, np.uint8)
     cv2.putText(img, text, (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.4, 0, 3, cv2.LINE_AA)
     assert ocr.tesseract_digits(img, "0123456789,.") == text
+
+
+@pytest.mark.parametrize("entry", ["import ui", "import solve, smetchik.pipeline"])
+def test_onnxruntime_telemetry_is_off_before_import(entry):
+    """Статистика onnxruntime выключается, пока он ещё не загружен: иначе он соединяется с Microsoft."""
+    code = f"{entry}; import os, sys; print('onnxruntime' in sys.modules, os.environ.get('ORT_DISABLE_TELEMETRY'))"
+    out = subprocess.run([sys.executable, "-c", code], cwd=ocr.MODELS.parent, capture_output=True, text=True, check=True)
+    assert out.stdout.split() == ["False", "1"]
