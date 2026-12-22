@@ -57,7 +57,7 @@ def test_trace_is_opt_in_and_separate_from_answer(tmp_path, monkeypatch):
     argv = ["solve.py", "sample.pdf", str(dst)]
     assert solve.main(argv) == 0 and not trace.exists()
     assert solve.main([*argv, "--trace", str(trace)]) == 0
-    assert json.loads(trace.read_text()) == [record]
+    assert json.loads(trace.read_text(encoding="utf-8")) == [record]
     assert json.loads(dst.read_text()) == answer
     with pytest.raises(SystemExit):
         solve.main([*argv, "--trace", str(dst)])

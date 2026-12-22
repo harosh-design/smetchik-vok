@@ -7,6 +7,8 @@ cd /d "%~dp0"
 set "PATH=%PATH%;%~dp0.uv;%USERPROFILE%\.local\bin"
 set "UV_UNMANAGED_INSTALL=%~dp0.uv"
 set "PYTHONUTF8=1"
+rem PowerShell 7 leaves its own module path here, and the built-in powershell.exe then fails to load modules.
+set "PSModulePath="
 
 if not exist ui.py (
   echo Сначала распакуйте архив целиком, затем запустите start-windows.bat из распакованной папки.
