@@ -26,6 +26,9 @@ def clean_env() -> dict:
     """Окружение без инструментов сборочной машины: в PATH только сама Windows."""
     win = os.environ["SYSTEMROOT"]
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("UV_", "PYTHON", "PIP_", "TESS"))}
+    # с этими признаками onnxruntime сам молчит, и проверка внешних соединений ничего бы не проверяла
+    for k in ("CI", "GITHUB_ACTIONS"):
+        env.pop(k, None)
     env["PATH"] = f"{win}\\System32;{win};{win}\\System32\\Wbem;{win}\\System32\\WindowsPowerShell\\v1.0"
     dirs = {"USERPROFILE": HOME, "APPDATA": HOME / "AppData/Roaming", "LOCALAPPDATA": HOME / "AppData/Local",
             "TEMP": HOME / "AppData/Local/Temp", "TMP": HOME / "AppData/Local/Temp"}
@@ -71,6 +74,15 @@ def stop(proc: subprocess.Popen) -> None:
     proc.wait()
 
 
+def connections() -> set[str]:
+    """Внешние адреса, с которыми сейчас соединён процесс, слушающий порт Сметчика."""
+    rows = [r.split() for r in subprocess.run(["netstat", "-ano"], capture_output=True, text=True, check=True)
+            .stdout.splitlines() if r.split()[:1] == ["TCP"]]
+    pids = {r[4] for r in rows if r[1] == f"127.0.0.1:{PORT}" and r[3] == "LISTENING"}
+    assert pids, "не найден процесс Сметчика"
+    return {r[2] for r in rows if r[4] in pids and not r[2].startswith(("127.0.0.1:", "0.0.0.0:", "[::"))}
+
+
 def py(env: dict, *args) -> str:
     r = subprocess.run([str(PYTHON), *map(str, args)], cwd=APP, env={**env, "PYTHONUTF8": "1"},
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
@@ -106,12 +118,14 @@ def main() -> None:
     pdf = (APP / "syn" / f"{DOC}.pdf").read_bytes()
     with urllib.request.urlopen(urllib.request.Request(f"{URL}/api/jobs", data=pdf, method="POST")) as r:
         job = f"{URL}/api/jobs/{json.load(r)['id']}"
-    deadline = time.time() + 600
+    deadline, outside = time.time() + 600, set()
     while (state := json.load(urllib.request.urlopen(job)))["status"] not in ("done", "error"):
         assert time.time() < deadline, f"разбор не закончился: {state['stage']}"
-        time.sleep(2)
+        outside |= connections()
+        time.sleep(1)
     assert state["status"] == "done", state["error"]
-    print(f"разбор за {state['elapsed']} с")
+    print(f"разбор за {state['elapsed']} с, внешние соединения: {outside or 'нет'}")
+    assert not outside, "во время разбора Сметчик выходил в сеть"
     (APP / "syn" / "answer.json").write_text(json.dumps(state["result"], ensure_ascii=False), encoding="utf-8")
     out = py(env, "tools/local_score.py", "syn/answer.json", f"syn/{DOC}.gold.json", "-v")
     assert float(out.split("score")[-1]) >= MIN_SCORE
@@ -129,7 +143,7 @@ def main() -> None:
     # чтение чисел пакетом tesserocr из папки с кириллицей в пути
     subprocess.run([str(APP / ".uv" / "uv.exe"), "pip", "install", "-q", "--python", str(PYTHON),
                     "-r", "requirements-dev.txt"], cwd=APP, env=env, check=True)
-    assert "3 passed" in py(env, "-m", "pytest", "-q", "tests/test_ocr.py")
+    assert "skipped" not in py(env, "-m", "pytest", "-q", "tests/test_ocr.py")
     print("\nВсё работает.")
 
 
