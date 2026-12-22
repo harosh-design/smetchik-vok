@@ -1,0 +1,3 @@
+# cmd.exe надёжно читает только CRLF, sh — только LF, в каком бы виде ни скачали папку
+*.bat text eol=crlf
+*.command text eol=lf

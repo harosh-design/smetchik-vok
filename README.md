@@ -5,9 +5,25 @@
 Без LLM и без сети: локальный OCR (RapidOCR на ONNX Runtime + Tesseract), модели уже лежат в `models/`.
 Как устроено — в [SOLUTION.md](SOLUTION.md).
 
-## Быстрый старт
+## Запуск двойным щелчком
 
-Скачали папку — дальше четыре шага в терминале (macOS или Linux).
+Скачайте и распакуйте папку, затем откройте в ней файл:
+
+- **macOS** (15 и новее, Apple Silicon) — `start-mac.command`
+- **Windows** (10 или 11, x64) — `start-windows.bat`
+
+Первый запуск сам ставит Python и библиотеки, нужен интернет (~200 МБ, несколько минут). Дальше сеть
+не нужна. Когда всё готово, в браузере откроется Сметчик. Окно терминала не закрывайте, пока
+работаете: закрыть его — значит остановить программу.
+
+Система может не дать открыть скачанный файл в первый раз:
+
+- macOS: «Системные настройки» → «Конфиденциальность и безопасность» → «Всё равно открыть».
+- Windows: «Подробнее» → «Выполнить в любом случае».
+
+## Запуск из терминала
+
+Для macOS и Linux, четыре шага.
 
 **1. Перейдите в папку проекта**
 
@@ -15,10 +31,10 @@
 cd ~/Downloads/smetchik-vok-main        # путь к скачанной папке
 ```
 
-**2. Поставьте Tesseract и uv** (один раз на машину; uv сам скачает нужный Python 3.12)
+**2. Поставьте uv, а на Linux ещё и Tesseract** (один раз на машину; uv сам скачает нужный Python 3.12)
 
 ```bash
-brew install tesseract uv               # macOS
+brew install uv                         # macOS
 ```
 
 ```bash
@@ -50,10 +66,10 @@ uv venv --python 3.12 --seed --clear .venv && .venv/bin/pip install -r requireme
 
 | Ошибка | Что сделать |
 |---|---|
-| `command not found: uv` или `brew` | macOS без Homebrew: `curl -LsSf https://astral.sh/uv/install.sh \| sh`, затем откройте новый терминал; Tesseract — с [brew.sh](https://brew.sh) |
+| `command not found: uv` или `brew` | macOS без Homebrew: `curl -LsSf https://astral.sh/uv/install.sh \| sh`, затем откройте новый терминал |
 | `command not found: python3.12` | Не нужен: окружение создаёт uv (шаг 3) |
 | `No module named 'cv2'` (или другой модуль) | Шаг 3 не прошёл до конца — повторите его целиком |
-| `tesseract is not installed` | Шаг 2: `brew install tesseract` / `sudo apt install tesseract-ocr` |
+| `No module named 'tesserocr'` | Linux: `sudo apt install tesseract-ocr`. macOS: повторите шаг 3 |
 | Порт 8765 занят | `.venv/bin/python ui.py --port 9000` |
 
 Без uv тоже можно, если есть Python 3.11–3.12 (у onnxruntime/opencv для 3.13+ может не быть сборок;

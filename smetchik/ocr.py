@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from functools import lru_cache
 from pathlib import Path
 
@@ -62,8 +63,29 @@ def rec_probs(img: np.ndarray) -> tuple[np.ndarray, list[str]]:
     return probs, rec.postprocess_op.character
 
 
+@lru_cache(maxsize=1)
+def tesseract_api():
+    """Tesseract из пакета tesserocr: для Windows и macOS, где программа tesseract не установлена."""
+    from tesserocr import OEM, PSM, PyTessBaseAPI
+
+    try:
+        # на Windows Tesseract не открывает путь с кириллицей («C:\\Users\\Иван»), а относительный — латиница
+        path = os.path.relpath(TESSDATA)
+    except ValueError:  # папка запуска на другом диске
+        path = str(TESSDATA)
+    return PyTessBaseAPI(path=path, lang="eng", psm=PSM.SINGLE_LINE, oem=OEM.LSTM_ONLY)
+
+
 def tesseract_digits(img: np.ndarray, whitelist: str) -> str:
     """Одна строка Tesseract'ом (модель eng) только из знаков whitelist — запасной путь для чисел."""
+    if not shutil.which("tesseract"):
+        from PIL import Image
+
+        api = tesseract_api()
+        api.SetVariable("tessedit_char_whitelist", whitelist)
+        api.SetImage(Image.fromarray(img))
+        return api.GetUTF8Text().strip()
+
     import pytesseract
 
     os.environ["TESSDATA_PREFIX"] = str(TESSDATA)

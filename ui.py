@@ -19,6 +19,7 @@ import time
 import uuid
 import webbrowser
 from http import HTTPStatus
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -211,14 +212,35 @@ def _unquote(s: str) -> str:
     return Path(unquote(s)).name[:200]
 
 
+def already_running(port: int) -> bool:
+    """На этом порту уже отвечает Сметчик (второй двойной щелчок по файлу запуска)."""
+    conn = HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        conn.request("GET", "/")
+        return (conn.getresponse().getheader("Server") or "").startswith(Handler.server_version)
+    except (OSError, HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true", help="не открывать браузер")
     a = ap.parse_args()
-    threading.Thread(target=worker, daemon=True).start()
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     url = f"http://127.0.0.1:{a.port}"
+    if already_running(a.port):
+        print(f"Сметчик уже запущен: {url}")
+        if not a.no_browser:
+            webbrowser.open(url)
+        return 0
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
+    except OSError as e:
+        print(f"Порт {a.port} занят другой программой, укажите свободный: --port 9000  ({e})")
+        return 1
+    threading.Thread(target=worker, daemon=True).start()
     print(f"Сметчик: {url}  (Ctrl+C — выход)")
     if not a.no_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()

@@ -1,6 +1,7 @@
 # секреты и окружение
 .env
 .venv/
+.uv/
 __pycache__/
 *.pyc
 .DS_Store

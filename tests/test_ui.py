@@ -473,3 +473,30 @@ def test_static_files_are_served(srv, path, ctype):
 def test_only_listed_static_files_are_served(srv):
     for path in ("/ui.py", "/../ui.py", "/golos-text-OFL.txt", "/style.css/../index.html"):
         assert srv.get(path)[0] == 404
+
+
+# ---------- повторный запуск ----------
+
+def test_second_launch_opens_running_server(srv, monkeypatch, capsys):
+    """Второй двойной щелчок по файлу запуска: открыть уже работающий Сметчик, а не падать на занятом порту."""
+    opened = []
+    monkeypatch.setattr(ui.webbrowser, "open", opened.append)
+    monkeypatch.setattr("sys.argv", ["ui.py", "--port", str(srv.port)])
+    assert ui.main() == 0
+    assert opened == [f"http://127.0.0.1:{srv.port}"]
+    assert "уже запущен" in capsys.readouterr().out
+
+
+def test_already_running_ignores_other_programs():
+    """Порт свободен или на нём чужой сервер — это не Сметчик."""
+    from http.server import BaseHTTPRequestHandler
+
+    other = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    port = other.server_address[1]
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    try:
+        assert not ui.already_running(port)
+    finally:
+        other.shutdown()
+        other.server_close()
+    assert not ui.already_running(port)
