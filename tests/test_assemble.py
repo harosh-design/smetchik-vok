@@ -1,5 +1,5 @@
 """Сборка строк ответа на синтетических таблицах (правила задания)."""
-from smetchik.assemble import Report, assemble_materials, assemble_works
+from smetchik.assemble import Report, assemble_materials, assemble_works, clean_mark, fix_twins
 from tests.helpers import c, table
 
 
@@ -209,3 +209,115 @@ def test_split_rows_remember_source_value():
     assert [(r["unit"], r["qty"], r.get("_split")) for r in w] == [
         ("шт", 8, "шт/м2 8/2"), ("м2", 2, "шт/м2 8/2"), ("м3", 1.5, None)]
     assert "_split" not in public({"works": w, "materials": []})["works"][0]
+
+
+# ---------- спецификация и ведомость без номеров ----------
+
+def materials(*tables, report=None):
+    return assemble_materials(list(tables), report or Report())
+
+
+def names(items):
+    return [(x["name"], x["qty"]) for x in items]
+
+
+def test_unnumbered_spec_is_split_by_blank_rows_and_sections():
+    m = materials(table("spec", [
+        ["", c("Оборудование", 0.4), "", "", ""],
+        ["", "Светильник потолочный,", "СП-1", "шт", "4"],
+        ["", "белый, 36Вт", "", "", ""],
+        ["", "", "", "", ""],
+        ["", "Щит навесной", "ЩН-12", "шт", "1"],
+        ["", c("Материал", 0.4), "", "", ""],
+        ["", "Лоток перфорированный", "ЛП-100", "м", "25"],
+    ]))
+    assert names(m) == [("Светильник потолочный, белый, 36Вт", 4), ("Щит навесной", 1), ("Лоток перфорированный", 25)]
+    assert [x["mark"] for x in m] == ["СП-1", "ЩН-12", "ЛП-100"]
+
+
+def test_unnumbered_spec_without_gaps_follows_quantity_row():
+    first = materials(table("spec", [
+        ["", "Светильник потолочный,", "", "шт", "4"],
+        ["", "белый", "", "", ""],
+        ["", "Щит навесной,", "", "шт", "1"],
+        ["", "серый", "", "", ""],
+    ]))
+    last = materials(table("spec", [
+        ["", "Светильник потолочный,", "", "", ""],
+        ["", "белый", "", "шт", "4"],
+        ["", "Щит навесной,", "", "", ""],
+        ["", "серый", "", "шт", "1"],
+    ]))
+    assert names(first) == names(last) == [("Светильник потолочный, белый", 4), ("Щит навесной, серый", 1)]
+
+
+def test_quantity_above_the_name_belongs_to_the_block():
+    m = materials(table("spec", [
+        ["", "", "", "шт", "3"],
+        ["", "Муфта соединительная", "МС-4", "", ""],
+        ["", "", "", "", ""],
+        ["", "Зажим", "", "шт", "8"],
+    ]))
+    assert names(m) == [("Муфта соединительная", 3), ("Зажим", 8)]
+
+
+def test_capitals_code_with_digits_is_not_a_section():
+    m = materials(table("spec", [
+        ["", "Сервер стоечный 2U", "", "шт", "1"],
+        ["", "480L/32D/2GLAN/IPMI", "", "", ""],
+        ["", "", "", "", ""],
+        ["", "Монитор", "", "шт", "2"],
+    ]))
+    assert names(m) == [("Сервер стоечный 2U 480L/32D/2GLAN/IPMI", 1), ("Монитор", 2)]
+
+
+def test_unnumbered_name_continues_on_next_page():
+    m = materials(
+        table("spec", [["", "Монитор", "", "шт", "2"], ["", "", "", "", ""], ["", "Шкаф напольный,", "", "шт", "1"]], 1),
+        table("spec", [["", "дверь стеклянная", "", "", ""], ["", "", "", "", ""], ["", "Полка", "", "шт", "3"],
+                       ["", "", "", "", ""], ["", "Замок", "", "шт", "1"]], 2))
+    assert names(m) == [("Монитор", 2), ("Шкаф напольный, дверь стеклянная", 1), ("Полка", 3), ("Замок", 1)]
+    assert [x["page"] for x in m] == [1, 1, 2, 2]
+
+
+def test_quantity_without_a_name_is_reported():
+    rep = Report()
+    m = materials(table("spec", [
+        ["", "Монитор", "", "шт", "2"], ["", "", "", "", ""], ["", "", "", "шт", "5"],
+        ["", "", "", "", ""], ["", "Полка", "", "шт", "3"],
+    ]), report=rep)
+    assert names(m) == [("Монитор", 2), ("Полка", 3)]
+    assert [x["problem"] for x in rep.items] == ["количество без наименования"]
+
+
+def test_unnumbered_works():
+    w = works([
+        [c(""), c("Склад", 0.4), "", ""],
+        ["", "Установка светильников", "шт", "4"],
+        ["", "Прокладка лотка – 160м\nИз них по стене – 140м", "", ""],
+        ["", "Подключение щита и", "", ""],
+        ["", "светильников", "шт", "1"],
+        ["", "", "", ""],
+        ["", "Проверка освещения", "", ""],
+    ])
+    assert [(x["name"], x["unit"], x["qty"]) for x in w] == [
+        ("Установка светильников", "шт", 4), ("Прокладка лотка", "м", 160),
+        ("Прокладка лотка, из них по стене", "м", 140), ("Подключение щита и светильников", "шт", 1),
+    ]
+
+
+def test_inline_quantity_is_left_in_numbered_works():
+    w = works([["1", "Прокладка лотка", "м", "20"], ["", "в том числе по стене – 15м", "", ""]])
+    assert [x["qty"] for x in w] == [20]
+
+
+def test_latin_part_of_a_hyphenated_word():
+    assert fix_twins("IP-камера") == "IP-камера"
+    assert fix_twins("IP-АТС") == fix_twins("IP-AТС") == "IP-АТС"  # во втором «А» — латинская
+    assert fix_twins("нг(A)-HFLTx") == "нг(A)-HFLTx"
+    assert fix_twins("OKT-0,22") == "ОКТ-0,22"
+
+
+def test_stray_space_inside_a_mark():
+    assert clean_mark("TLK-FAN4- TERM-BK") == "TLK-FAN4-TERM-BK"
+    assert clean_mark("ВВГнг - 3х1,5") == "ВВГнг - 3х1,5"

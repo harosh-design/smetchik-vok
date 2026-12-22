@@ -181,11 +181,14 @@ def normalize_contrast(img: np.ndarray) -> np.ndarray:
     return np.clip(x, 0, 255).astype(np.uint8)
 
 
-def prepare(number: int, raw: np.ndarray) -> Page:
+def prepare(number: int, raw: np.ndarray, watch=None) -> Page:
+    """watch(событие) — для интерфейса: лист выпрямлен (строки текста ещё не прочитаны)."""
     raw = normalize_contrast(raw)
     k = orientation(raw)
     img = np.ascontiguousarray(np.rot90(raw, k))
     angle = skew_angle(img)
     if abs(angle) > 0.05:
         img = rotate(img, angle)
+    if watch:
+        watch({"t": "upright", "page": number, "quarter": int(k), "angle": round(float(angle), 2), "image": img})
     return Page(number=number, image=img, lines=ocr_lines(img))

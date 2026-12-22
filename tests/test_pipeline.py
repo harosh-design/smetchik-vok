@@ -57,11 +57,11 @@ def _stub(monkeypatch, pages, tables_by_page):
     """Подменяет тяжёлые зависимости run(): рендер, поворот/наклон, поиск таблицы, сборку."""
     img_holder = {"img": pages[0].image if pages else np.zeros((1, 1), np.uint8)}
     monkeypatch.setattr(pipeline, "render", lambda path: [p.image for p in pages])
-    monkeypatch.setattr(pipeline, "prepare", lambda i, raw: pages[i - 1])
+    monkeypatch.setattr(pipeline, "prepare", lambda i, raw, watch=None: pages[i - 1])
     monkeypatch.setattr(pipeline, "classify", lambda page: None)
     monkeypatch.setattr(pipeline, "near_kind", lambda page: None)
     monkeypatch.setattr(pipeline, "find_table",
-                        lambda page, min_roles=0: tables_by_page.get(page.number))
+                        lambda page, min_roles=0, watch=None: tables_by_page.get(page.number))
     monkeypatch.setattr(pipeline, "assemble_materials", lambda tables, report: [])
     monkeypatch.setattr(pipeline, "assemble_works", lambda tables, report: [])
     monkeypatch.setattr(pipeline, "read_drawing", lambda page: [])
@@ -144,7 +144,7 @@ def test_run_checks_near_miss_page_by_header_cells(monkeypatch):
     monkeypatch.setattr(pipeline, "near_kind", lambda page: "vor")
     asked = []
 
-    def find(page, min_roles=0):
+    def find(page, min_roles=0, watch=None):
         asked.append((page.number, page.kind, min_roles))
         return _FakeTable(1, [0, 4], [0, 6]) if page.number == 1 else None
 
@@ -156,3 +156,45 @@ def test_run_checks_near_miss_page_by_header_cells(monkeypatch):
     assert asked == [(1, "vor", pipeline.MIN_COLUMNS), (2, "vor", pipeline.MIN_COLUMNS)]
     assert keep["pages"][1][1] == "vor" and set(keep["tables"]) == {1}
     assert keep["pages"][2][1] == "other" and seen == [2]  # шапка не подтвердилась — это чертёж
+
+
+# ---------- run(): watch (подробный ход разбора для интерфейса) ----------
+
+def test_run_watch_reports_steps_pages_and_leaves_result_unchanged(monkeypatch):
+    img = np.zeros((6, 4), np.uint8)
+    pages = [_FakePage(1, "other", img), _FakePage(2, "vor", img)]
+    for p in pages:
+        p.lines = []
+    _stub(monkeypatch, pages, {2: _FakeTable(2, [0, 4], [0, 6])})
+    events = []
+    result = pipeline.run("документ.pdf", watch=events.append)
+
+    assert [(e["step"], e["of"]) for e in events if e["t"] == "step"] == [
+        ("open", 1), ("read", 2), ("tables", 1), ("drawings", 1), ("assemble", 1)]
+    assert [(e["step"], e["page"]) for e in events if e["t"] == "page"] == [
+        ("read", 1), ("read", 2), ("tables", 2), ("drawings", 1)]
+    # все листы видны до начала чтения; тип листа известен сразу после распознавания
+    assert [e["page"] for e in events if e["t"] == "raw"] == [1, 2]
+    assert [(e["page"], e["kind"]) for e in events if e["t"] == "lines"] == [(1, "other"), (2, "vor")]
+    assert [e["page"] for e in events if e["t"] == "labels"] == [1]
+    assert result == pipeline.run("документ.pdf")
+
+
+def test_run_watch_shows_row_cells_as_plain_text_with_clean_units(monkeypatch):
+    from smetchik.tables import Cell
+
+    img = np.zeros((6, 4), np.uint8)
+    page = _FakePage(1, "vor", img)
+    page.lines = []
+    _stub(monkeypatch, [page], {})
+
+    def find(page, min_roles=0, watch=None):
+        watch({"t": "row", "page": 1, "row": 2, "cells": {
+            "name": Cell(text="Устройство\nпостели"), "unit": Cell(text="шт./м", sup="2"), "qty": Cell(text="8/2")}})
+        return _FakeTable(1, [0, 4], [0, 6])
+
+    monkeypatch.setattr(pipeline, "find_table", find)
+    events = []
+    pipeline.run("документ.pdf", watch=events.append)
+    assert [e for e in events if e["t"] == "row"] == [
+        {"t": "row", "page": 1, "row": 2, "name": "Устройство постели", "mark": "", "unit": "шт/м2", "qty": "8/2"}]

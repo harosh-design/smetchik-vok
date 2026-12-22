@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from rapidfuzz.distance import Levenshtein
 
+from .alphabet import fix_alphabet
 from .context import (AMBIGUITY, TOKEN, Candidate, Correction, Reason, Tie,
                       adjectives, compatible, is_word, margin, noun, settle_ties)
 from .ctc import LETTERS, Lattice, ctc_prob, dictionary_beam
@@ -72,6 +73,7 @@ class _Word:
     end: int
     text: str
     single: bool
+    settled: bool = False  # алфавит уже исправлен по словарю
     choices: tuple[Candidate, ...] = ()
 
 
@@ -98,7 +100,7 @@ def _check_nouns(lat: Lattice, text: str, words: list[_Word], agreement: bool,
                  collect_ties: bool, log: list[Correction]) -> None:
     for i, w in enumerate(words):
         a, b = w.start, w.end
-        if (not w.single or w.text != text[a:b] or not is_word(text, a, b)
+        if (not w.single or w.settled or w.text != text[a:b] or not is_word(text, a, b)
                 or not is_known(w.text) or not noun(w.text)):
             continue
         neighbours = [(n.start, n.end, n.text) for n in words[max(0, i - 1):i + 2] if n is not w]
@@ -121,8 +123,11 @@ def read_line(lat: Lattice, lowercase_only: bool = False, agreement: bool = True
     text = fix_six(lat.text)
     for m in SIX.finditer(lat.text):
         log.append(Correction(m.start(), m.end(), m[0], "6", None, None, "unit"))
+    done = []
     if lowercase_only:
         text = fix_valve_marks(lat, text, log)
+    else:
+        text, done = fix_alphabet(lat, text, log)
     words = []
     for m in TOKEN.finditer(text):
         a = m.start()
@@ -130,8 +135,8 @@ def read_line(lat: Lattice, lowercase_only: bool = False, agreement: bool = True
         for i, part in enumerate(parts):
             b = a + len(part)
             prefix = i < len(parts) - 1
-            w = _Word(a, b, part, len(parts) == 1)
-            if is_word(text, a, b, lowercase_only) and not is_known_part(part, prefix):
+            w = _Word(a, b, part, len(parts) == 1, any(a < y and x < b for x, y in done))
+            if not w.settled and is_word(text, a, b, lowercase_only) and not is_known_part(part, prefix):
                 _choose(w, _unknown(variants(lat, a, b, prefix), b - a), "dictionary", log)
             words.append(w)
             a = b + 1

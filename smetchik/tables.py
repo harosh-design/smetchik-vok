@@ -487,9 +487,10 @@ def clean_numeric(text: str) -> str:
 
 # ---------- сборка таблицы ----------
 
-def find_table(page: Page, min_roles: int = 0) -> Table | None:
+def find_table(page: Page, min_roles: int = 0, watch=None) -> Table | None:
     """Таблица листа. С min_roles — только если по ячейкам шапки опознано не меньше стольких граф
-    формы (тогда тело таблицы не читается зря)."""
+    формы (тогда тело таблицы не читается зря). watch(событие) — для интерфейса: найденная сетка
+    и каждая строка сразу после чтения; на результат не влияет."""
     band = header_band(page)
     if band is None:
         return None
@@ -561,8 +562,13 @@ def find_table(page: Page, min_roles: int = 0) -> Table | None:
     table.roles = assign_roles(page.kind, header_texts)
     if len(set(table.roles) & set(HEADER_COLUMNS[page.kind])) < min_roles:
         return None
-    table.cells = header_cells + [
-        [cell_at(r, c, table.role_of(c)) for c in range(len(xs) - 1)]
-        for r in range(header_rows, len(ys) - 1)
-    ]
+    if watch:
+        watch({"t": "table", "page": page.number, "kind": page.kind, "xs": xs, "ys": ys, "header": header_rows,
+               "roles": dict(table.roles)})
+    table.cells = header_cells
+    for r in range(header_rows, len(ys) - 1):
+        row = [cell_at(r, c, table.role_of(c)) for c in range(len(xs) - 1)]
+        table.cells.append(row)
+        if watch:
+            watch({"t": "row", "page": page.number, "row": r, "cells": {f: row[c] for f, c in table.roles.items()}})
     return table

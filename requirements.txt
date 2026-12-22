@@ -8,3 +8,4 @@ onnxruntime==1.32.0
 rapidfuzz==4.0.1
 pymorphy3==2.0.6
 pymorphy3-dicts-ru==2.4.417150.4580142
+openpyxl==3.1.5

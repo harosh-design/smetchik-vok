@@ -14,7 +14,7 @@ TOKEN = re.compile(r"[А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*")
 MIN_LEN = 3
 MAX_ABBR_LEN = 4
 AMBIGUITY = 1.0  # минимальный отрыв в логарифмах вероятности
-Reason = Literal["unit", "valve", "dictionary", "agreement", "phrase", "lemma"]
+Reason = Literal["unit", "valve", "alphabet", "dictionary", "agreement", "phrase", "lemma"]
 
 
 @dataclass(frozen=True, slots=True)

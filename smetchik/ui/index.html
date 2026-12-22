@@ -4,368 +4,89 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Сметчик</title>
-<style>
-  :root {
-    --bg: #f6f6f4; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e4e3df;
-    --accent: #2f5bd3; --accent-soft: #e8eefc; --warn: #b4561c; --warn-soft: #fbeee5;
-    --ok: #2e7d4f; --hl: rgba(47, 91, 211, .16); --hl-line: #2f5bd3;
-    --radius: 10px; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
-  body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-         color: var(--ink); background: var(--bg); }
-  header { display: flex; align-items: baseline; gap: 14px; padding: 14px 22px;
-           border-bottom: 1px solid var(--line); background: var(--panel); }
-  header h1 { font-size: 17px; margin: 0; letter-spacing: .2px; }
-  header .sub { color: var(--muted); font-size: 13px; }
-  header .spacer { flex: 1; }
-  .badge-local { font-size: 12px; color: var(--ok); border: 1px solid #cfe5d8; background: #eff7f2;
-                 padding: 2px 8px; border-radius: 99px; }
-  main { padding: 18px 22px; height: calc(100% - 52px); }
-  button, .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
-                 padding: 7px 14px; border-radius: 8px; cursor: pointer; text-decoration: none; }
-  button:hover, .btn:hover { border-color: #c9c8c3; }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .btn.primary:hover { filter: brightness(1.07); }
-
-  /* загрузка */
-  #drop { max-width: 640px; margin: 8vh auto 0; background: var(--panel); border: 1.5px dashed #c9c8c3;
-          border-radius: 14px; padding: 46px 30px; text-align: center; transition: .15s; }
-  #drop.over { border-color: var(--accent); background: var(--accent-soft); }
-  #drop h2 { margin: 0 0 6px; font-size: 18px; }
-  #drop p { margin: 0 0 18px; color: var(--muted); }
-  #drop .hint { margin-top: 18px; font-size: 12px; color: var(--muted); }
-  #err { color: var(--warn); margin-top: 12px; min-height: 1em; }
-
-  /* ход работы */
-  #progress { max-width: 640px; margin: 8vh auto 0; background: var(--panel); border: 1px solid var(--line);
-              border-radius: 14px; padding: 28px 30px; }
-  #progress .file { font-weight: 600; margin-bottom: 4px; word-break: break-all; }
-  #progress .stage { color: var(--muted); margin-bottom: 14px; min-height: 1.4em; }
-  .bar { height: 6px; background: var(--line); border-radius: 99px; overflow: hidden; }
-  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
-  #progress .time { margin-top: 10px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-
-  /* результат */
-  #result { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; height: 100%; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
-           display: flex; flex-direction: column; min-height: 0; }
-  .summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px;
-             border-bottom: 1px solid var(--line); }
-  .summary .name { font-weight: 600; margin-right: auto; word-break: break-all; }
-  .summary .meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .tabs { display: flex; gap: 4px; padding: 8px 10px 0; border-bottom: 1px solid var(--line); }
-  .tab { border: 0; background: none; padding: 8px 12px; border-bottom: 2px solid transparent;
-         border-radius: 0; color: var(--muted); }
-  .tab.on { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
-  .tab .n { font-size: 12px; color: var(--muted); margin-left: 4px; font-weight: 400; }
-  .tab.warn .n { color: var(--warn); }
-  .tools { padding: 10px 14px; border-bottom: 1px solid var(--line); }
-  .tools input { width: 100%; font: inherit; padding: 7px 10px; border: 1px solid var(--line);
-                 border-radius: 8px; outline: none; }
-  .tools input:focus { border-color: var(--accent); }
-  .tablewrap { overflow: auto; flex: 1; min-height: 0; }
-  table { width: 100%; border-collapse: collapse; }
-  th { position: sticky; top: 0; background: #fafaf8; text-align: left; font-weight: 600; font-size: 12px;
-       color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); z-index: 1; }
-  td { padding: 7px 10px; border-bottom: 1px solid #efeeea; vertical-align: top; }
-  tbody tr { cursor: pointer; }
-  tbody tr:hover { background: #f7f7f4; }
-  tbody tr.sel { background: var(--accent-soft); }
-  td .split { font-size: 12px; color: var(--muted); margin-top: 2px; }
-  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  td.pg { color: var(--muted); font-variant-numeric: tabular-nums; width: 1%; white-space: nowrap; }
-  td.mark { font-family: var(--mono); font-size: 12px; color: #3e3e3a; }
-  td.unit { white-space: nowrap; }
-  .empty { padding: 30px; text-align: center; color: var(--muted); }
-
-  /* просмотр листа */
-  .viewer-head { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line);
-                 align-items: center; }
-  .viewer-head .label { color: var(--muted); font-size: 12px; margin-right: 4px; }
-  .chip { border: 1px solid var(--line); background: var(--panel); padding: 3px 9px; border-radius: 99px;
-          font-size: 12px; cursor: pointer; font-variant-numeric: tabular-nums; }
-  .chip.vor { border-color: #c7d4f6; }
-  .chip.spec { border-color: #d5c7f0; }
-  .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
-  .legend { margin-left: auto; font-size: 12px; color: var(--muted); }
-  .sheet { overflow: auto; flex: 1; min-height: 0; padding: 12px; background: #eeeeea; }
-  .page { position: relative; margin: 0 auto; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
-  .page img { display: block; width: 100%; height: auto; }
-  .hl { position: absolute; background: var(--hl); outline: 2px solid var(--hl-line); border-radius: 2px;
-        pointer-events: none; transition: all .2s; }
-  .kind { font-size: 12px; color: var(--muted); padding: 6px 12px; border-top: 1px solid var(--line); }
-  .hl.drawing { background: rgba(180, 86, 28, .14); outline-color: var(--warn); }
-
-  /* сверка */
-  .st { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; white-space: nowrap; }
-  .st.ok { color: var(--ok); background: #eff7f2; }
-  .st.close { color: #8a6d1a; background: #fbf5e3; }
-  .st.differs { color: var(--warn); background: var(--warn-soft); }
-  .st.missing { color: var(--muted); background: #f0efeb; }
-  td.what { max-width: 220px; }
-  td.detail { font-size: 13px; color: #3e3e3a; }
-  td .pages { white-space: nowrap; }
-  td .pages .chip { margin: 0 2px 2px 0; display: inline-block; }
-  .checks-note { font-size: 12px; color: var(--muted); padding: 8px 14px; border-bottom: 1px solid var(--line); }
-
-  @media (max-width: 1000px) { #result { grid-template-columns: 1fr; height: auto; }
-                               .panel { height: 70vh; } }
-  [hidden] { display: none !important; }
-</style>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cstyle%3Epath{fill:%23111}@media(prefers-color-scheme:dark){path{fill:%23fff}}%3C/style%3E%3Cpath d='M7.8 15.3Q7.8 17.5 8.6 19.3Q9.5 21.1 10.9 22.4Q13.8 25 18.4 25Q23 25 26.6 21.5Q27.1 21 27.7 21Q28.2 21 28.6 21.3Q29 21.7 29 22.1Q29 22.4 28.8 22.8Q28.8 22.9 28.8 23Q27.5 25.2 24.4 26.7Q21.3 28.2 18 28.2Q14.8 28.2 12.1 27.4Q9.5 26.6 7.4 25.1Q5.4 23.7 4.2 21.3Q3 19.1 3 16.2Q3 13.4 4.1 11Q5.3 8.6 7.2 7Q11.4 3.8 17.7 3.8Q21.1 3.8 24.1 4.8Q25.8 5.4 26.8 6.4Q27.8 7.4 27.8 8.7Q27.8 10.1 26.9 10.7Q26 11.4 24.7 11.4Q23.5 11.4 23 11.2Q22.8 11.2 22.8 11.1Q22.7 11.1 22.7 11Q22.5 8.5 21.3 7.3Q20.1 6.2 17.6 6.2Q13.2 6.2 10.5 8.6Q7.8 11.2 7.8 15.3Z'/%3E%3C/svg%3E">
+<link rel="preload" href="/golos-text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/pryanik-serif-logo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
 </head>
-<body>
-<header>
-  <h1>Сметчик</h1>
-  <span class="sub">PDF рабочей документации → материалы и работы с объёмами</span>
-  <span class="spacer"></span>
-  <span class="badge-local" title="Распознавание идёт на этом компьютере; LLM и сеть не используются">локально · без сети</span>
+<body data-view="home">
+
+<header class="bar" data-in="run result">
+  <a class="brand" href="#" title="На главную">СМЕТЧИК</a>
+  <div class="doc" data-in="run result">
+    <span class="doc-name" id="doc-name"></span>
+    <span class="doc-meta" id="doc-meta"></span>
+  </div>
+  <div class="actions" data-in="result">
+    <a class="btn" href="#">Новый документ</a>
+    <a class="btn primary" id="download" href="#" download>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5M4.8 7 8 10.2 11.2 7M3 13.5h10"/></svg>
+      Скачать Excel
+    </a>
+  </div>
 </header>
 
-<main>
-  <section id="drop">
-    <h2>Перетащите PDF сюда</h2>
-    <p>Скан рабочей документации: спецификация и ведомость объёмов работ.</p>
-    <label class="btn primary">Выбрать файл<input id="file" type="file" accept="application/pdf,.pdf" hidden></label>
-    <div id="err"></div>
-    <div class="hint">Обработка ~20–60 с на 10 листов. Документ не покидает этот компьютер.</div>
-  </section>
-
-  <section id="progress" hidden>
-    <div class="file" id="p-file"></div>
-    <div class="stage" id="p-stage">Загрузка…</div>
-    <div class="bar"><div id="p-bar"></div></div>
-    <div class="time" id="p-time"></div>
-  </section>
-
-  <section id="result" hidden>
-    <div class="panel">
-      <div class="summary">
-        <span class="name" id="r-name"></span>
-        <span class="meta" id="r-meta"></span>
-        <a class="btn primary" id="r-download" href="#" download>Скачать answer.json</a>
-        <button id="r-new">Новый документ</button>
-      </div>
-      <div class="tabs" id="tabs"></div>
-      <div class="tools"><input id="q" type="search" placeholder="Поиск по наименованию, марке, единице…"></div>
-      <div class="tablewrap" id="tablewrap"></div>
+<main id="home" data-in="home">
+  <canvas id="rain" aria-hidden="true"></canvas>
+  <div class="home" id="hero">
+    <div class="brand metal">СМЕТЧИК</div>
+    <h1>Из скана проекта — в таблицу Excel</h1>
+    <p class="lead">Сметчик прочитает спецификации и ведомости в&nbsp;PDF, сверит их и&nbsp;соберёт материалы и&nbsp;работы с&nbsp;номером листа у&nbsp;каждой строки</p>
+    <label class="btn primary go" id="go">
+      <input id="file" type="file" accept="application/pdf,.pdf" aria-label="Выбрать файл">
+      <span id="go-text" aria-hidden="true">Выбрать файл</span>
+    </label>
+    <p class="hint">или перетащите его сюда</p>
+    <div class="err" id="err" role="alert" hidden></div>
+    <div class="private">
+      <svg class="ico" viewBox="0 0 40 40" aria-hidden="true"><rect class="sheet" x="3" y="5" width="34" height="24" rx="2"/><path d="M13 35h14M20 29v6"/>
+        <path class="shackle" d="M16.500 16v-2a3.500 3.500 0 0 1 7 0v2"/><rect class="lock" x="14" y="16" width="12" height="8" rx="1"/></svg>
+      <p><b>Документ не покидает этот компьютер</b>Распознавание идёт здесь же, без интернета и облачных сервисов</p>
     </div>
-    <div class="panel">
-      <div class="viewer-head" id="pages"></div>
-      <div class="sheet" id="sheet">
-        <div class="page" id="page"><img id="img" alt=""><div id="hls"></div></div>
+  </div>
+  <footer class="credits" id="credits">Автор: Aliaksei Haroshka</footer>
+</main>
+
+<main class="work" data-in="run result">
+  <section class="data" data-in="run" aria-label="Ход разбора">
+    <div class="total"><i id="total"></i></div>
+    <ol class="steps" id="steps"></ol>
+    <div class="feed" id="feed" tabindex="0" aria-label="Что уже прочитано"></div>
+    <div class="sr" id="live" aria-live="polite"></div>
+  </section>
+
+  <section class="data" data-in="result" aria-label="Результат">
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div class="tools">
+      <label class="search">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.4 10.4 13.5 13.5"/></svg>
+        <input id="q" type="search" placeholder="Поиск по строкам" aria-label="Поиск по строкам">
+      </label>
+      <div class="filters" id="filters" role="group" aria-label="Статус сверки"></div>
+      <span class="count" id="count"></span>
+    </div>
+    <div class="rows" id="rows" tabindex="-1"></div>
+  </section>
+
+  <section class="viewer" aria-label="Лист документа">
+    <nav class="rail" id="rail" aria-label="Листы"></nav>
+    <div class="stage" id="stage">
+      <div class="page" id="page"><img id="img" alt="" draggable="false"><svg id="grid" preserveAspectRatio="none" aria-hidden="true"></svg><div id="marks"></div><div class="sweep"></div></div>
+    </div>
+    <div class="viewbar">
+      <span class="caption" id="caption"></span>
+      <div class="zoom" data-in="result" role="group" aria-label="Масштаб">
+        <button id="z-fit" title="Лист целиком">Весь лист</button>
+        <button id="z-width" title="По ширине окна">По ширине</button>
+        <span class="sep"></span>
+        <button class="sq" id="z-out" aria-label="Уменьшить"><svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></button>
+        <output id="z-val">100%</output>
+        <button class="sq" id="z-in" aria-label="Увеличить"><svg viewBox="0 0 16 16"><path d="M3.5 8h9M8 3.5v9"/></svg></button>
       </div>
-      <div class="kind" id="kind"></div>
     </div>
   </section>
 </main>
 
-<script>
-const $ = (id) => document.getElementById(id);
-const KIND = { vor: "ведомость объёмов работ", spec: "спецификация", other: "не таблица" };
-let job = null, data = null, tab = "materials", selected = null, currentPage = null;
-
-// ---------- загрузка ----------
-const drop = $("drop");
-["dragenter", "dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
-["dragleave", "drop"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
-drop.addEventListener("drop", ev => ev.dataTransfer.files[0] && upload(ev.dataTransfer.files[0]));
-document.addEventListener("dragover", ev => ev.preventDefault());
-document.addEventListener("drop", ev => { ev.preventDefault(); if (!drop.hidden && ev.dataTransfer.files[0]) upload(ev.dataTransfer.files[0]); });
-$("file").addEventListener("change", ev => ev.target.files[0] && upload(ev.target.files[0]));
-$("r-new").addEventListener("click", () => { show("drop"); $("file").value = ""; });
-
-function show(id) { ["drop", "progress", "result"].forEach(s => $(s).hidden = s !== id); }
-
-async function upload(file) {
-  $("err").textContent = "";
-  if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") { $("err").textContent = "Нужен PDF."; return; }
-  show("progress");
-  $("p-file").textContent = file.name; $("p-stage").textContent = "Загрузка…"; $("p-bar").style.width = "2%"; $("p-time").textContent = "";
-  try {
-    const r = await fetch("/api/jobs", { method: "POST", body: file,
-      headers: { "Content-Type": "application/pdf", "X-Filename": encodeURIComponent(file.name) } });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error || r.statusText);
-    job = j.id; poll();
-  } catch (e) { show("drop"); $("err").textContent = "Не удалось загрузить: " + e.message; }
-}
-
-let pollFails = 0;
-async function poll() {
-  let r, s;
-  try {
-    r = await fetch(`/api/jobs/${job}`); s = await r.json();
-  } catch (e) {
-    // сбой одного запроса (сервер занят, соединение сброшено) — не повод бросать задание
-    pollFails++;
-    $("p-stage").textContent = pollFails > 3 ? "Нет связи с сервером, пробуем снова…" : $("p-stage").textContent;
-    setTimeout(poll, Math.min(700 * 2 ** pollFails, 5000));
-    return;
-  }
-  pollFails = 0;
-  if (r.status === 404) { show("drop"); $("err").textContent = "Задание не найдено: сервер перезапускали. Загрузите файл заново."; return; }
-  if (s.status === "error") { show("drop"); $("err").textContent = "Ошибка разбора: " + s.error; return; }
-  if (s.status === "done") { render(s); return; }
-  $("p-stage").textContent = s.stage || "…";
-  // доля: листы — основная работа (85%), таблицы — остальное
-  let frac = 0.02;
-  if (/^Лист/.test(s.stage)) frac = 0.05 + 0.8 * (s.done / Math.max(s.total, 1));
-  else if (/^Таблица/.test(s.stage)) frac = 0.85 + 0.07 * (s.done / Math.max(s.total, 1));
-  else if (/^Чертёж/.test(s.stage)) frac = 0.92 + 0.06 * (s.done / Math.max(s.total, 1));
-  else if (/^Сборка/.test(s.stage)) frac = 0.99;
-  $("p-bar").style.width = (frac * 100).toFixed(1) + "%";
-  if (s.elapsed != null) $("p-time").textContent = `${s.elapsed.toFixed(0)} с`;
-  setTimeout(poll, 700);
-}
-
-// ---------- результат ----------
-function fmt(q) { return String(q).replace(".", ","); }
-function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
-
-function render(s) {
-  data = s.result; data.name = s.name; data.elapsed = s.elapsed;
-  show("result");
-  $("r-name").textContent = s.name;
-  const sheets = data.pages.length, tables = data.pages.filter(p => p.table).length;
-  $("r-meta").textContent = `${sheets} лист., таблиц ${tables} · ${s.elapsed} с`;
-  $("r-download").href = `/api/jobs/${job}/answer.json`;
-  $("r-download").setAttribute("download", s.name.replace(/\.pdf$/i, "") + ".answer.json");
-  $("pages").innerHTML = `<span class="label">Лист</span>` + data.pages.map(p =>
-    `<span class="chip ${p.kind}" data-n="${p.n}" title="${KIND[p.kind]}">${p.n}</span>`).join("") +
-    `<span class="legend">синие — ВОР, фиолетовые — спецификация</span>`;
-  $("pages").querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => { selected = null; showPage(+c.dataset.n); drawTable(); }));
-  tab = data.materials.length || !data.works.length ? "materials" : "works";
-  selected = null; $("q").value = "";
-  drawTabs(); drawTable();
-  const first = data.pages.find(p => p.table) || data.pages[0];
-  if (first) showPage(first.n);
-}
-
-function drawTabs() {
-  const issues = (data.checks || []).filter(c => c.status === "differs" || c.status === "missing").length;
-  const t = [["materials", "Материалы", data.materials.length], ["works", "Работы", data.works.length],
-             ["report", "Не прочитано", data.report.length], ["checks", "Сверка", issues]];
-  $("tabs").innerHTML = t.map(([k, label, n]) =>
-    `<button class="tab ${k === tab ? "on" : ""} ${(k === "report" || k === "checks") && n ? "warn" : ""}" data-k="${k}"`
-    + (k === "checks" ? ` title="Расхождения и строки без пары: спецификация ↔ ВОР, чертежи ↔ таблицы"` : "")
-    + `>${label}<span class="n">${n}</span></button>`).join("");
-  $("tabs").querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => { tab = b.dataset.k; selected = null; drawTabs(); drawTable(); }));
-}
-
-$("q").addEventListener("input", drawTable);
-
-function rowsOf() {
-  const q = $("q").value.trim().toLowerCase();
-  const rows = tab === "report" ? data.report.map(x => ({ ...x, _rows: [x.row, x.row] }))
-             : tab === "checks" ? checksSorted() : data[tab];
-  return rows.map((r, i) => ({ r, i })).filter(({ r }) => !q || JSON.stringify(r).toLowerCase().includes(q));
-}
-
-// запись — одна из нескольких, разложенных из двойного значения одной строки документа
-function splitNote(r) {
-  return r._split ? `<div class="split">из одной строки документа: ${esc(r._split)}</div>` : "";
-}
-
-function drawTable() {
-  const rows = rowsOf();
-  let head, body;
-  if (tab === "materials") {
-    // графы спецификации сверх ответа: показываем только те, что есть в документе
-    const extra = [["code", "Код", "mark"], ["supplier", "Завод-изготовитель", ""], ["mass", "Масса ед.", "num"], ["note", "Примечание", ""]]
-      .filter(([f]) => data.materials.some(r => r[f]));
-    head = `<th>Лист</th><th>Поз.</th><th>Наименование</th><th>Марка</th><th>Ед.</th><th class="num">Кол-во</th>`
-      + extra.map(([, t, c]) => `<th class="${c}">${t}</th>`).join("");
-    body = rows.map(({ r, i }) => `<tr data-i="${i}" class="${selected === i ? "sel" : ""}"><td class="pg">${r.page}</td><td class="pg">${esc(r.pos)}</td>
-      <td>${esc(r.name)}${splitNote(r)}</td><td class="mark">${esc(r.mark)}</td><td class="unit">${esc(r.unit)}</td><td class="num">${fmt(r.qty)}</td>`
-      + extra.map(([f, , c]) => `<td class="${c}">${esc(r[f] || "")}</td>`).join("") + `</tr>`).join("");
-  } else if (tab === "works") {
-    head = `<th>Лист</th><th>Наименование работы</th><th>Ед.</th><th class="num">Кол-во</th>`;
-    body = rows.map(({ r, i }) => `<tr data-i="${i}" class="${selected === i ? "sel" : ""}"><td class="pg">${r.page}</td>
-      <td>${esc(r.name)}${splitNote(r)}</td><td class="unit">${esc(r.unit)}</td><td class="num">${fmt(r.qty)}</td></tr>`).join("");
-  } else if (tab === "checks") {
-    head = `<th>Статус</th><th>Что сверяли</th><th>Подробности</th><th>Листы</th>`;
-    body = rows.map(({ r, i }) => `<tr data-i="${i}" class="${selected === i ? "sel" : ""}">
-      <td><span class="st ${r.status}">${STATUS[r.status]}</span><div class="split">${CHECK_KIND[r.type]}</div></td>
-      <td class="what">${esc(r.title)}</td><td class="detail">${esc(r.detail)}</td>
-      <td><span class="pages">${checkPages(r).map(n => `<span class="chip" data-p="${n}" data-i="${i}">${n}</span>`).join("")}</span></td></tr>`).join("");
-  } else {
-    head = `<th>Лист</th><th>Что не прочитано</th><th>Текст</th>`;
-    body = rows.map(({ r, i }) => `<tr data-i="${i}" class="${selected === i ? "sel" : ""}"><td class="pg">${r.page}</td>
-      <td>${esc(r.problem)}</td><td class="mark">${esc(r.text)}</td></tr>`).join("");
-  }
-  const empty = tab === "report" ? "Всё прочитано." : tab === "checks" ? "Сверять нечего." : "Ничего не найдено.";
-  $("tablewrap").innerHTML = rows.length ? `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
-                                         : `<div class="empty">${empty}</div>`;
-  if (tab === "checks") $("tablewrap").insertAdjacentHTML("afterbegin",
-    `<div class="checks-note">Только отчёт: answer.json по сверке не меняется. Щелчок по строке — лист с надписью или строкой таблицы; номера справа — все листы проверки.</div>`);
-  $("tablewrap").querySelectorAll("tbody tr").forEach(tr => tr.addEventListener("click", () => pick(+tr.dataset.i)));
-  $("tablewrap").querySelectorAll("td .pages .chip").forEach(c => c.addEventListener("click", ev => {
-    ev.stopPropagation(); pick(+c.dataset.i, +c.dataset.p); }));
-}
-
-function pick(i, page) {
-  selected = i;
-  if (tab === "checks") {
-    const c = checksSorted()[i];
-    const n = page || checkPages(c)[0];
-    drawTable();
-    if (n == null) return;
-    const t = c.table.find(x => x.page === n && x.rows);
-    const boxes = c.drawing.filter(d => d.page === n).map(d => d.box);
-    showPage(n, t ? t.rows : null, boxes);
-    return;
-  }
-  const src = tab === "report" ? data.report[i] : data[tab][i];
-  const rows = tab === "report" ? [src.row, src.row] : src._rows;
-  drawTable();
-  showPage(src.page, rows);
-}
-
-// ---------- сверка ----------
-const STATUS = { ok: "сходится", close: "в пределах запаса", differs: "расходится", missing: "нет пары" };
-const STATUS_ORDER = { differs: 0, missing: 1, close: 2, ok: 3 };
-const CHECK_KIND = { "spec-vor": "спецификация ↔ ВОР", "drawing-length": "длина на чертеже",
-  "drawing-total": "сумма длин листа", "drawing-count": "число на чертежах", "drawing-mark": "марка на чертеже",
-  "drawing-only": "только на чертеже" };
-function checksSorted() {
-  return (data.checks || []).map((c, k) => [c, k])
-    .sort((a, b) => STATUS_ORDER[a[0].status] - STATUS_ORDER[b[0].status] || a[1] - b[1]).map(x => x[0]);
-}
-function checkPages(c) {
-  const out = [];
-  c.drawing.forEach(d => out.includes(d.page) || out.push(d.page));
-  c.table.forEach(t => out.includes(t.page) || out.push(t.page));
-  return out;
-}
-
-// ---------- лист и подсветка строки-источника ----------
-// rows — строки таблицы листа [первая, последняя]; boxes — рамки надписей чертежа [x0, y0, x1, y1]
-function showPage(n, rows, boxes) {
-  const p = data.pages.find(x => x.n === n);
-  if (!p) return;
-  $("pages").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", +c.dataset.n === n));
-  if (currentPage !== n) { $("img").src = `/api/jobs/${job}/page/${n}.jpg`; currentPage = n; }
-  $("kind").textContent = `Лист ${n}: ${KIND[p.kind]}` + (p.table ? "" : (p.kind === "other" ? "" : " — таблица не найдена"));
-  const marks = [];
-  if (rows && p.table) {
-    const { xs, ys } = p.table;
-    const r0 = Math.max(0, rows[0]), r1 = Math.min(ys.length - 2, rows[1]);
-    marks.push({ x: xs[0], y: ys[r0], w: xs[xs.length - 1] - xs[0], h: ys[r1 + 1] - ys[r0], cls: "" });
-  }
-  (boxes || []).forEach(b => marks.push({ x: b[0] - 8, y: b[1] - 8, w: b[2] - b[0] + 16, h: b[3] - b[1] + 16, cls: "drawing" }));
-  $("hls").innerHTML = marks.map(m => `<div class="hl ${m.cls}" style="left:${m.x / p.w * 100}%;top:${m.y / p.h * 100}%;`
-    + `width:${m.w / p.w * 100}%;height:${m.h / p.h * 100}%"></div>`).join("");
-  if (!marks.length) return;
-  const top = Math.min(...marks.map(m => m.y)), left = Math.min(...marks.map(m => m.x));
-  const scrollTo = () => {
-    const sheet = $("sheet"), img = $("img");
-    const y = top / p.h * img.clientHeight, x = left / p.w * img.clientWidth;
-    sheet.scrollTo({ top: Math.max(0, y - sheet.clientHeight / 3), left: Math.max(0, x - sheet.clientWidth / 3), behavior: "smooth" });
-  };
-  $("img").complete ? scrollTo() : $("img").addEventListener("load", scrollTo, { once: true });
-}
-</script>
+<script src="/app.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
-from .assemble import EXTRA_FIELDS, Report, assemble_materials, assemble_works
+from .assemble import EXTRA_FIELDS, Report, assemble_materials, assemble_works, split_units
 from .classify import MIN_COLUMNS, classify, near_kind
 from .context import settle_ties
 from .crosscheck import crosscheck
@@ -46,46 +46,88 @@ def _trace(tables: list[Table]):
                            "corrections": [asdict(c) for c in sorted(reading.corrections, key=lambda c: c.start)]}
 
 
-def run(pdf_path: str, progress=None, keep: dict | None = None, trace: list[dict] | None = None) -> dict:
+def _box(ln) -> list[int]:
+    return [round(v) for v in (ln.x0, ln.y0, ln.x1, ln.y1)]
+
+
+def _row(event: dict) -> dict:
+    """Прочитанная строка таблицы для показа: черновой текст ячеек, единицы — как в ответе."""
+    cells = event.pop("cells")
+    for f in ("name", "mark", "qty"):
+        event[f] = " ".join(cells[f].text.split()) if f in cells else ""
+    event["unit"] = "/".join(split_units(cells["unit"])) if "unit" in cells else ""
+    return event
+
+
+def _labels(page: int, blocks) -> dict:
+    """Надписи чертежа для показа: все рамки и тексты выносок с длинами."""
+    return {"t": "labels", "page": page, "boxes": [[round(v) for v in t.box] for b in blocks for t in b.lines],
+            "lengths": [" ".join(t.text for t in b.lines) for b in blocks
+                        if b.lengths and not (b.legend or b.notes)]}
+
+
+def run(pdf_path: str, progress=None, keep: dict | None = None, trace: list[dict] | None = None,
+        watch=None) -> dict:
     """Разбор PDF. progress(этап, сделано, всего) — для интерфейса. В keep записываем
     листы и сетки таблиц, в trace — принятые текстовые строки и исправления до сборки.
+    watch(событие) — подробный ход разбора: словари с ключом «t» (step — начало этапа, page — взялись
+    за лист, raw/upright — изображение листа до и после выпрямления, lines, table, row, labels — что
+    на нём найдено). На ответ не влияет.
     «_crosscheck» — сверка спецификации, ВОР и чертежей (только отчёт, ответ не меняет)."""
     say = progress or (lambda *a: None)
+    tell = watch or (lambda event: None)
+    table_watch = watch and (lambda event: watch(_row(event) if event["t"] == "row" else event))
     say("Рендер листов", 0, 1)
+    tell({"t": "step", "step": "open", "of": 1})
     raws = render(pdf_path)
     n = len(raws)
+    if watch:
+        for i, raw in enumerate(raws, 1):
+            tell({"t": "raw", "page": i, "image": raw})
+    tell({"t": "step", "step": "read", "of": n})
     pages = []
     for i, raw in enumerate(raws, 1):
         say(f"Лист {i} из {n}: поворот, наклон, распознавание", i - 1, n)
-        page = prepare(i, raw)
+        tell({"t": "page", "step": "read", "page": i, "i": i})
+        page = prepare(i, raw, watch=watch)
         classify(page)
         pages.append(page)
+        if watch:
+            tell({"t": "lines", "page": i, "kind": page.kind, "boxes": [_box(ln) for ln in page.lines]})
     tables = []
     todo = [p for p in pages if p.kind != "other" or near_kind(p)]
+    tell({"t": "step", "step": "tables", "of": len(todo)})
     for j, page in enumerate(todo):
         say(f"Таблица на листе {page.number}: ячейки", j, len(todo))
+        tell({"t": "page", "step": "tables", "page": page.number, "i": j + 1})
         if page.kind == "other":
             # шапка опознана не целиком: решают ячейки шапки, прочитанные по сетке
             page.kind = near_kind(page)
-            table = find_table(page, min_roles=MIN_COLUMNS)
+            table = find_table(page, min_roles=MIN_COLUMNS, watch=table_watch)
             if table is None:
                 page.kind = "other"
         else:
-            table = find_table(page)
+            table = find_table(page, watch=table_watch)
         if table is not None:
             tables.append(table)
     settle_document(tables)
     drawings = [p for p in pages if p.kind == "other"]
     blocks = []
+    tell({"t": "step", "step": "drawings", "of": len(drawings)})
     for j, page in enumerate(drawings):
         say(f"Чертёж на листе {page.number}: надписи", j, len(drawings))
-        blocks += read_drawing(page)
+        tell({"t": "page", "step": "drawings", "page": page.number, "i": j + 1})
+        found = read_drawing(page)
+        blocks += found
+        if watch:
+            tell(_labels(page.number, found))
     if trace is not None:
         trace.extend(_trace(tables))
     if keep is not None:
         keep["pages"] = {p.number: (p.image, p.kind) for p in pages}
         keep["tables"] = {t.page: (t.xs, t.ys) for t in tables}
     say("Сборка ответа", 0, 1)
+    tell({"t": "step", "step": "assemble", "of": 1})
     report = Report()
     materials = assemble_materials(tables, report)
     works = assemble_works(tables, report)

@@ -16,3 +16,6 @@ PLAN.md
 # отладка
 debug/
 *.trace.json
+# локальные выводы программы
+ответ.json
+ответ.report.json

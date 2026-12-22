@@ -4,6 +4,7 @@
 Движок OCR подменяется заглушкой: обработчики и worker гоняются без тяжёлого распознавания,
 без сети и без реального документа. Сервер поднимается на случайном порту в фоновом потоке.
 """
+import io
 import json
 import os
 import queue
@@ -17,6 +18,7 @@ from urllib.parse import quote
 
 import numpy as np
 import pytest
+from openpyxl import load_workbook
 
 import ui
 
@@ -26,7 +28,7 @@ import ui
 def _install_run(monkeypatch, result=None, pages=None, tables=None, error=None):
     """Подменяет ui.run управляемой заглушкой: отдаёт готовый ответ, раскладывает листы/сетки
     в keep и (если задан error) падает на середине обработки."""
-    def run(path, progress=None, keep=None):
+    def run(path, progress=None, keep=None, watch=None):
         if progress:
             progress("Лист 1 из 1", 0, 1)
         if error is not None:
@@ -230,9 +232,9 @@ def test_get_running_job_elapsed_is_live(srv):
     assert state["done"] == 0 and state["total"] == 1
 
 
-def test_get_answer_not_ready_yet_409(srv):
+def test_get_excel_not_ready_yet_409(srv):
     jid, _ = _queued(srv)
-    code, body = srv.get(f"/api/jobs/{jid}/answer.json")
+    code, body = srv.get(f"/api/jobs/{jid}/result.xlsx")
     assert code == 409
     assert json.loads(body)["error"] == "ещё не готово"
 
@@ -260,7 +262,7 @@ def _process(srv, monkeypatch, tmp_path, result=None, pages=None, tables=None, e
     return ui.JOBS[jid]
 
 
-def test_run_job_success_builds_result_and_answer(srv, monkeypatch, tmp_path):
+def test_run_job_success_builds_result(srv, monkeypatch, tmp_path):
     result = {
         "materials": [{"page": 1, "name": "Ка", "unit": "шт", "qty": 2, "_rows": [1, 2]}],
         "works": [{"page": 2, "name": "Ра", "unit": "м", "qty": 3, "_rows": [3]}],
@@ -280,11 +282,6 @@ def test_run_job_success_builds_result_and_answer(srv, monkeypatch, tmp_path):
         {"n": 1, "kind": "spec", "w": 6, "h": 8, "table": {"xs": [0, 4], "ys": [0, 6]}},
         {"n": 2, "kind": "vor", "w": 6, "h": 8, "table": {"xs": [0, 3], "ys": [0, 5]}},
     ]
-    # answer — публичная часть: без служебных ключей «_rows», данные уже извлечены
-    assert job["answer"] == {
-        "materials": [{"page": 1, "name": "Ка", "unit": "шт", "qty": 2}],
-        "works": [{"page": 2, "name": "Ра", "unit": "м", "qty": 3}],
-    }
     # превью — JPEG-байты каждого листа
     assert job["previews"][1].startswith(b"\xff\xd8")
     assert job["elapsed"] >= 0
@@ -317,7 +314,7 @@ def test_progress_callback_updates_job(srv, monkeypatch, tmp_path):
     ui.JOBS[jid] = {"status": "queued", "name": "тест.pdf", "path": str(p),
                     "stage": "В очереди", "done": 0, "total": 1}
 
-    def run(path, progress=None, keep=None):
+    def run(path, progress=None, keep=None, watch=None):
         if progress:
             progress("Обработка", 5, 10)
         return {"materials": [], "works": [], "_report": []}
@@ -348,7 +345,7 @@ def test_get_done_job_state_includes_result(srv, monkeypatch, tmp_path):
     assert state["result"]["pages"][0]["n"] == 1
 
 
-def test_download_answer_returns_public_json(srv, monkeypatch, tmp_path):
+def test_download_excel(srv, monkeypatch, tmp_path):
     result = {"materials": [{"page": 1, "name": "К", "unit": "шт", "qty": 1, "_rows": [1]}],
               "works": [], "_report": []}
     pages = {1: (np.zeros((8, 6, 3), np.uint8), "spec")}
@@ -356,30 +353,21 @@ def test_download_answer_returns_public_json(srv, monkeypatch, tmp_path):
     _process(srv, monkeypatch, tmp_path, result=result, pages=pages, tables=tables)
 
     jid = next(iter(ui.JOBS))
-    code, body = srv.get(f"/api/jobs/{jid}/answer.json")
+    code, body = srv.get(f"/api/jobs/{jid}/result.xlsx")
     assert code == 200
-    answer = json.loads(body)
-    # скачанный answer — публичная часть: без _rows и без отчёта
-    assert answer == {"materials": [{"page": 1, "name": "К", "unit": "шт", "qty": 1}], "works": []}
-
-
-def test_download_answer_sets_content_disposition(srv, monkeypatch, tmp_path):
-    result = {"materials": [{"page": 1, "name": "К", "unit": "шт", "qty": 1, "_rows": [1]}],
-              "works": [], "_report": []}
-    pages = {1: (np.zeros((8, 6, 3), np.uint8), "spec")}
-    tables = {1: ([0, 4], [0, 6])}
-    job = _process(srv, monkeypatch, tmp_path, result=result, pages=pages, tables=tables)
-    jid = next(iter(ui.JOBS))
-
-    code, body = srv.get(f"/api/jobs/{jid}/answer.json")
-    assert code == 200
-    # имя файла в заголовке — percent-encoding; расширение .answer.json на месте
+    assert srv.headers["content-type"].endswith("spreadsheetml.sheet")
+    book = load_workbook(io.BytesIO(body))
+    assert book.sheetnames == ["Материалы", "Работы"]
+    assert [c.value for c in book["Материалы"][2]] == [1, None, "К", None, "шт", 1]
+    # имя файла в заголовке — percent-encoding, берётся из названия загруженного файла
     cd = srv.headers.get("content-disposition", "")
-    assert cd.startswith("attachment")
-    assert "filename*=UTF-8''" in cd
-    assert cd.endswith(".answer.json")
-    # имя берётся из названия загруженного файла, %encoding кириллицы расходуется
-    assert ui._unquote(cd.split("UTF-8''", 1)[1]) == "тест.answer.json"
+    assert cd.startswith("attachment") and "filename*=UTF-8''" in cd
+    assert ui._unquote(cd.split("UTF-8''", 1)[1]) == "тест.xlsx"
+
+
+def test_answer_json_is_no_longer_served(srv):
+    jid, _ = _queued(srv)
+    assert srv.get(f"/api/jobs/{jid}/answer.json")[0] == 404
 
 
 def test_page_image_returns_jpeg(srv, monkeypatch, tmp_path):
@@ -421,3 +409,67 @@ def test_worker_loop_processes_queued_job(srv, monkeypatch, tmp_path):
     job = ui.JOBS[jid]
     assert job["status"] == "done"
     assert job["result"]["materials"] == result["materials"]
+
+
+# ---------- ход разбора: события и статические файлы ----------
+
+def test_live_events_carry_previews_and_are_polled_by_offset(srv, monkeypatch, tmp_path):
+    img = np.zeros((8, 6), np.uint8)
+
+    def run(path, progress=None, keep=None, watch=None):
+        keep.update(pages={1: (img, "other")}, tables={})
+        watch({"t": "raw", "page": 1, "image": img})
+        watch({"t": "upright", "page": 1, "quarter": 2, "angle": 0.5, "image": img})
+        watch({"t": "row", "page": 1, "row": 2, "name": "Кабель"})
+        # листы видны ещё до конца разбора
+        assert srv.get(f"/api/jobs/{jid}/page/1.raw.jpg")[1].startswith(b"\xff\xd8")
+        assert srv.get(f"/api/jobs/{jid}/page/1.thumb.jpg")[1].startswith(b"\xff\xd8")
+        assert srv.get(f"/api/jobs/{jid}/page/1.jpg")[1].startswith(b"\xff\xd8")
+        return {"materials": [], "works": [], "_report": []}
+
+    monkeypatch.setattr(ui, "run", run)
+    jid, _ = _queued(srv)
+    ui._run_job(jid)
+    assert ui.JOBS[jid]["status"] == "done", ui.JOBS[jid].get("error")
+
+    state = json.loads(srv.get(f"/api/jobs/{jid}?since=0")[1])
+    assert [e["t"] for e in state["events"]] == ["raw", "upright", "row"]
+    assert state["events"][0]["w"] == 6 and state["events"][0]["h"] == 8
+    assert all("image" not in e and e["at"] >= 0 for e in state["events"])
+    assert [e["t"] for e in json.loads(srv.get(f"/api/jobs/{jid}?since=2")[1])["events"]] == ["row"]
+    # без since события не отдаются — обычный опрос остаётся лёгким
+    assert "events" not in json.loads(srv.get(f"/api/jobs/{jid}")[1])
+
+
+def test_page_focus_spans_answer_columns(srv, monkeypatch):
+    img = np.zeros((8, 60), np.uint8)
+
+    def run(path, progress=None, keep=None, watch=None):
+        watch({"t": "table", "page": 1, "kind": "vor", "xs": [5, 20, 30, 40, 55], "ys": [0, 6], "header": 1,
+               "roles": {"name": 0, "unit": 1, "qty": 2, "note": 3}})
+        keep.update(pages={1: (img, "vor")}, tables={1: ([5, 20, 30, 40, 55], [0, 6])})
+        return {"materials": [], "works": [], "_report": []}
+
+    monkeypatch.setattr(ui, "run", run)
+    jid, _ = _queued(srv)
+    ui._run_job(jid)
+    assert ui.JOBS[jid]["result"]["pages"][0]["focus"] == [5, 40]  # до правого края графы количества
+
+
+def test_queued_job_has_no_events_yet(srv):
+    jid, _ = _queued(srv)
+    assert json.loads(srv.get(f"/api/jobs/{jid}?since=0")[1])["events"] == []
+
+
+@pytest.mark.parametrize("path, ctype", [("/", "text/html"), ("/style.css", "text/css"),
+                                         ("/app.js", "text/javascript"), ("/golos-text.woff2", "font/woff2"),
+                                         ("/pryanik-serif-logo.woff2", "font/woff2")])
+def test_static_files_are_served(srv, path, ctype):
+    code, body = srv.get(path)
+    assert code == 200 and body
+    assert srv.headers["content-type"].startswith(ctype)
+
+
+def test_only_listed_static_files_are_served(srv):
+    for path in ("/ui.py", "/../ui.py", "/golos-text-OFL.txt", "/style.css/../index.html"):
+        assert srv.get(path)[0] == 404
