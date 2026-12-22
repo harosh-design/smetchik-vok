@@ -15,7 +15,12 @@ RAPID = MODELS / "rapidocr"
 
 @lru_cache(maxsize=1)
 def rapid_engine():
+    import onnxruntime
     from rapidocr import LangRec, OCRVersion, RapidOCR
+
+    # на Windows onnxruntime пишет события в журнал системы, а та может передать их в Microsoft;
+    # переменная ORT_DISABLE_TELEMETRY (см. __init__.py) на журнал не действует
+    onnxruntime.disable_telemetry_events()
 
     paths = {
         "det": RAPID / "PP-OCRv6_det_small.onnx",
