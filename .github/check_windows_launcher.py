@@ -71,6 +71,15 @@ def stop(proc: subprocess.Popen) -> None:
     proc.wait()
 
 
+def connections() -> set[str]:
+    """Внешние адреса, с которыми сейчас соединён процесс, слушающий порт Сметчика."""
+    rows = [r.split() for r in subprocess.run(["netstat", "-ano"], capture_output=True, text=True, check=True)
+            .stdout.splitlines() if r.split()[:1] == ["TCP"]]
+    pids = {r[4] for r in rows if r[1] == f"127.0.0.1:{PORT}" and r[3] == "LISTENING"}
+    assert pids, "не найден процесс Сметчика"
+    return {r[2] for r in rows if r[4] in pids and not r[2].startswith(("127.0.0.1:", "0.0.0.0:", "[::"))}
+
+
 def py(env: dict, *args) -> str:
     r = subprocess.run([str(PYTHON), *map(str, args)], cwd=APP, env={**env, "PYTHONUTF8": "1"},
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
@@ -106,12 +115,14 @@ def main() -> None:
     pdf = (APP / "syn" / f"{DOC}.pdf").read_bytes()
     with urllib.request.urlopen(urllib.request.Request(f"{URL}/api/jobs", data=pdf, method="POST")) as r:
         job = f"{URL}/api/jobs/{json.load(r)['id']}"
-    deadline = time.time() + 600
+    deadline, outside = time.time() + 600, set()
     while (state := json.load(urllib.request.urlopen(job)))["status"] not in ("done", "error"):
         assert time.time() < deadline, f"разбор не закончился: {state['stage']}"
-        time.sleep(2)
+        outside |= connections()
+        time.sleep(1)
     assert state["status"] == "done", state["error"]
-    print(f"разбор за {state['elapsed']} с")
+    print(f"разбор за {state['elapsed']} с, внешние соединения: {outside or 'нет'}")
+    assert not outside, "во время разбора Сметчик выходил в сеть"
     (APP / "syn" / "answer.json").write_text(json.dumps(state["result"], ensure_ascii=False), encoding="utf-8")
     out = py(env, "tools/local_score.py", "syn/answer.json", f"syn/{DOC}.gold.json", "-v")
     assert float(out.split("score")[-1]) >= MIN_SCORE
