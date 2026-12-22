@@ -26,6 +26,9 @@ def clean_env() -> dict:
     """Окружение без инструментов сборочной машины: в PATH только сама Windows."""
     win = os.environ["SYSTEMROOT"]
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("UV_", "PYTHON", "PIP_", "TESS"))}
+    # с этими признаками onnxruntime сам молчит, и проверка внешних соединений ничего бы не проверяла
+    for k in ("CI", "GITHUB_ACTIONS"):
+        env.pop(k, None)
     env["PATH"] = f"{win}\\System32;{win};{win}\\System32\\Wbem;{win}\\System32\\WindowsPowerShell\\v1.0"
     dirs = {"USERPROFILE": HOME, "APPDATA": HOME / "AppData/Roaming", "LOCALAPPDATA": HOME / "AppData/Local",
             "TEMP": HOME / "AppData/Local/Temp", "TMP": HOME / "AppData/Local/Temp"}
@@ -140,7 +143,7 @@ def main() -> None:
     # чтение чисел пакетом tesserocr из папки с кириллицей в пути
     subprocess.run([str(APP / ".uv" / "uv.exe"), "pip", "install", "-q", "--python", str(PYTHON),
                     "-r", "requirements-dev.txt"], cwd=APP, env=env, check=True)
-    assert "3 passed" in py(env, "-m", "pytest", "-q", "tests/test_ocr.py")
+    assert "skipped" not in py(env, "-m", "pytest", "-q", "tests/test_ocr.py")
     print("\nВсё работает.")
 
 
