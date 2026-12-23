@@ -19,6 +19,18 @@ def test_digits_without_tesseract_program(monkeypatch, text):
     assert ocr.tesseract_digits(img, "0123456789,.") == text
 
 
+def test_onnxruntime_events_are_off_before_models_load(monkeypatch):
+    """События onnxruntime в журнал Windows выключаются раньше, чем загружаются модели."""
+    import onnxruntime
+    import rapidocr
+
+    calls = []
+    monkeypatch.setattr(onnxruntime, "disable_telemetry_events", lambda: calls.append("off"))
+    monkeypatch.setattr(rapidocr, "RapidOCR", lambda **kw: calls.append("models"))
+    ocr.rapid_engine.__wrapped__()
+    assert calls == ["off", "models"]
+
+
 @pytest.mark.parametrize("entry", ["import ui", "import solve, smetchik.pipeline"])
 def test_onnxruntime_telemetry_is_off_before_import(entry):
     """Статистика onnxruntime выключается, пока он ещё не загружен: иначе он соединяется с Microsoft."""
